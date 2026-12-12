@@ -1,0 +1,9 @@
+# M WiFi Security Lab - Core Dependencies
+# Powered by M Designs
+
+PySide6>=6.7.0
+SQLAlchemy>=2.0.30
+pyqtgraph>=0.13.7
+reportlab>=4.2.0
+openpyxl>=3.1.5
+pytest>=8.2.0
