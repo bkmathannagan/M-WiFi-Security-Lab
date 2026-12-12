@@ -5,6 +5,7 @@ from services.awareness_lab_service import AwarenessPortalLabService, TrainingSc
 from services.device_traffic_service import DeviceTrafficService
 from services.scanner_service import ScanCycleResult, ScannerService
 from services.session_diff_service import SecurityDriftItem, SessionDiffResult, SessionDiffService
+from services.soc_alert_service import SOCAlertService
 from services.spectrum_service import (
     ChannelOverlapCurve,
     SpectrumAnalysisService,
@@ -23,6 +24,7 @@ __all__ = [
     "SessionDiffService",
     "SessionDiffResult",
     "SecurityDriftItem",
+    "SOCAlertService",
     "SpectrumAnalysisService",
     "SpectrumRecommendation",
     "ChannelOverlapCurve",

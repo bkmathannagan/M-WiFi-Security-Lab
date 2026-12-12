@@ -29,6 +29,7 @@ from services import (
     DeviceTrafficService,
     ScannerService,
     SessionDiffService,
+    SOCAlertService,
     SpectrumAnalysisService,
 )
 from utils.oui_lookup import OUILookup
@@ -121,6 +122,10 @@ class ServiceContainer:
             alert_repo=self.alert_repo,
         )
         self.spectrum_service = SpectrumAnalysisService()
+        self.soc_alert_service = SOCAlertService(
+            alert_repo=self.alert_repo,
+            log_repo=self.log_repo,
+        )
 
     def switch_provider(self, mode: str) -> str:
         """Switch the active wireless provider mode and persist setting."""

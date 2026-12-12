@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from models.entities import SecurityFinding
 from presentation.widgets import KpiCard, SectionHeader, configure_modern_table
+from security.compliance_mapper import ComplianceMapper
 
 
 class AssessmentView(QWidget):
@@ -49,7 +50,7 @@ class AssessmentView(QWidget):
         self.table = QTableWidget()
         configure_modern_table(
             self.table,
-            ["Code", "Severity", "Risk Score", "Category", "Title", "Evidence", "Assessed (UTC)"],
+            ["Code", "Severity", "Risk Score", "Category", "Title", "Compliance Controls", "Evidence", "Assessed (UTC)"],
         )
         self.table.itemSelectionChanged.connect(self._on_row_selected)
         root.addWidget(self.table, 2)
@@ -82,12 +83,14 @@ class AssessmentView(QWidget):
         self.table.setSortingEnabled(False)
         self.table.setRowCount(len(self._findings))
         for idx, f in enumerate(self._findings):
+            comp = ComplianceMapper.map_finding(f)
             vals = [
                 f.finding_code,
                 f.severity,
                 f"{f.risk_score:.1f}",
                 f.category,
                 f.title,
+                comp.as_compact_string(),
                 f.evidence_type,
                 f.assessed_at.strftime("%Y-%m-%d %H:%M:%S") if f.assessed_at else "",
             ]
@@ -111,9 +114,14 @@ class AssessmentView(QWidget):
         title = self.table.item(row, 4).text()
         match = next((f for f in self._findings if f.finding_code == code and f.title == title), None)
         if match:
+            comp = ComplianceMapper.map_finding(match)
             self.detail_box.setPlainText(
                 f"Finding: {match.title} ({match.severity} — Risk {match.risk_score}/100)\n"
-                f"Evidence Type: {match.evidence_type}\n\n"
+                f"Evidence Type: {match.evidence_type}\n"
+                f"Compliance Mapping:\n"
+                f"  • NIST SP 800-153: {comp.nist_800_153}\n"
+                f"  • CIS Controls v8: {comp.cis_v8}\n"
+                f"  • PCI-DSS v4.0:    {comp.pci_dss_v4}\n\n"
                 f"Explanation:\n{match.explanation}\n\n"
                 f"Recommended Mitigation:\n{match.recommendation}"
             )

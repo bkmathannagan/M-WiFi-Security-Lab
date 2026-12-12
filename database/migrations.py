@@ -24,6 +24,8 @@ DEFAULT_SETTINGS: Dict[str, Tuple[str, str, str, str]] = {
     "portal_lab_port": ("8765", "int", "awareness", "Localhost-only port for Captive Portal Awareness Lab"),
     "default_auditor_name": ("M Designs Security Auditor", "str", "audit", "Default auditor name for reports"),
     "default_organization": ("M Designs", "str", "audit", "Organization name shown in audit reports"),
+    "soc_webhook_enabled": ("false", "bool", "soc", "Send outbound webhook on Critical Rogue AP alerts"),
+    "soc_webhook_url": ("", "str", "soc", "Optional HTTPS/HTTP webhook URL for SOC notifications"),
 }
 
 

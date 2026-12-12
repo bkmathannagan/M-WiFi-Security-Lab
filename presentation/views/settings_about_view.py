@@ -79,6 +79,10 @@ class SettingsView(QWidget):
         self.auditor_input = QLineEdit()
         self.org_input = QLineEdit()
 
+        self.webhook_enabled_check = QCheckBox("Send outbound JSON webhook on Critical Rogue AP alerts")
+        self.webhook_url_input = QLineEdit()
+        self.webhook_url_input.setPlaceholderText("https://hooks.example.com/services/... (optional)")
+
         oui_row = QHBoxLayout()
         self.oui_status_lbl = QLabel("Built-in OUI table loaded")
         self.oui_status_lbl.setObjectName("PageSubtitle")
@@ -97,6 +101,8 @@ class SettingsView(QWidget):
         form.addRow("Rogue RSSI Delta Threshold (dBm):", self.rssi_spin)
         form.addRow("Default Auditor Name:", self.auditor_input)
         form.addRow("Default Organization:", self.org_input)
+        form.addRow("SOC Webhook Alerting:", self.webhook_enabled_check)
+        form.addRow("SOC Webhook URL:", self.webhook_url_input)
 
         save_btn = QPushButton("Save Settings")
         save_btn.clicked.connect(self._handle_save)
@@ -114,6 +120,8 @@ class SettingsView(QWidget):
         self.rssi_spin.setValue(int(settings.get("rssi_anomaly_threshold_dbm", 25)))
         self.auditor_input.setText(str(settings.get("default_auditor_name", "M Designs Security Auditor")))
         self.org_input.setText(str(settings.get("default_organization", "M Designs")))
+        self.webhook_enabled_check.setChecked(bool(settings.get("soc_webhook_enabled", False)))
+        self.webhook_url_input.setText(str(settings.get("soc_webhook_url", "")))
 
     def set_oui_count(self, count: int) -> None:
         self.oui_status_lbl.setText(f"{count:,} OUI vendor prefixes loaded")
@@ -149,6 +157,8 @@ class SettingsView(QWidget):
             "rssi_anomaly_threshold_dbm": self.rssi_spin.value(),
             "default_auditor_name": self.auditor_input.text().strip() or "M Designs Security Auditor",
             "default_organization": self.org_input.text().strip() or "M Designs",
+            "soc_webhook_enabled": self.webhook_enabled_check.isChecked(),
+            "soc_webhook_url": self.webhook_url_input.text().strip(),
         }
         self._on_save(payload)
         QMessageBox.information(self, "Settings Saved", "Application settings updated successfully.")

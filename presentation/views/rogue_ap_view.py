@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Callable, List
+from pathlib import Path
+from typing import Callable, List, Optional
 
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QFileDialog,
     QHBoxLayout,
     QMessageBox,
     QPushButton,
@@ -29,12 +31,14 @@ class RogueAPView(QWidget):
         on_add_approved: Callable[[dict], None],
         on_delete_approved: Callable[[int], None],
         on_ack_alert: Callable[[int], None],
+        on_export_siem: Optional[Callable[[str, Path], None]] = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
         self._on_add_approved = on_add_approved
         self._on_delete_approved = on_delete_approved
         self._on_ack_alert = on_ack_alert
+        self._on_export_siem = on_export_siem
         self._alerts: List[SecurityAlert] = []
         self._approved: List[ApprovedAccessPoint] = []
 
@@ -54,9 +58,17 @@ class RogueAPView(QWidget):
         alert_tab = QWidget()
         alert_lay = QVBoxLayout(alert_tab)
         alert_bar = QHBoxLayout()
+        cef_btn = QPushButton("Export SIEM (CEF)")
+        cef_btn.setProperty("secondary", True)
+        cef_btn.clicked.connect(lambda: self._handle_export_siem("CEF", "CEF Files (*.cef *.log)", "mwifi_alerts.cef"))
+        json_btn = QPushButton("Export JSON Alerts")
+        json_btn.setProperty("secondary", True)
+        json_btn.clicked.connect(lambda: self._handle_export_siem("JSON", "JSON Files (*.json)", "mwifi_alerts.json"))
         ack_btn = QPushButton("Acknowledge Selected Alert")
         ack_btn.clicked.connect(self._handle_ack)
         alert_bar.addStretch()
+        alert_bar.addWidget(cef_btn)
+        alert_bar.addWidget(json_btn)
         alert_bar.addWidget(ack_btn)
         alert_lay.addLayout(alert_bar)
 
@@ -158,3 +170,15 @@ class RogueAPView(QWidget):
             return
         alert_id = int(self.alert_table.item(row, 0).text())
         self._on_ack_alert(alert_id)
+
+    def _handle_export_siem(self, fmt: str, file_filter: str, default_name: str) -> None:
+        if self._on_export_siem is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, f"Export Alerts ({fmt})", default_name, file_filter)
+        if not path:
+            return
+        try:
+            self._on_export_siem(fmt, Path(path))
+            QMessageBox.information(self, "SIEM Export Complete", f"Exported {fmt} alerts to:\n{path}")
+        except Exception as exc:
+            QMessageBox.critical(self, "SIEM Export Failed", str(exc))

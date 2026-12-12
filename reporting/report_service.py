@@ -38,6 +38,7 @@ from repositories import (
     SettingsRepository,
     UserRepository,
 )
+from security.compliance_mapper import ComplianceMapper
 from utils.logging_config import get_logger
 
 logger = get_logger("reporting.service")
@@ -229,6 +230,7 @@ class ReportService:
             story.append(Paragraph("No security findings were recorded for this session.", body_style))
         else:
             for idx, finding in enumerate(payload.findings[:35], start=1):
+                comp = ComplianceMapper.map_finding(finding)
                 story.append(
                     Paragraph(
                         f"<b>{idx}. [{finding.severity}] {finding.title}</b> "
@@ -236,6 +238,7 @@ class ReportService:
                         small_style,
                     )
                 )
+                story.append(Paragraph(f"<i>Compliance:</i> {comp.as_compact_string()}", small_style))
                 story.append(Paragraph(f"<i>Explanation:</i> {finding.explanation}", small_style))
                 story.append(Paragraph(f"<i>Recommendation:</i> {finding.recommendation}", small_style))
                 story.append(Spacer(1, 5))
@@ -324,12 +327,16 @@ class ReportService:
                 "Severity",
                 "Risk Score",
                 "Evidence Type",
+                "NIST SP 800-153",
+                "CIS Controls v8",
+                "PCI-DSS v4.0",
                 "Explanation",
                 "Recommendation",
             ]
         )
         self._style_header(ws_find, header_fill, header_font)
         for f in payload.findings:
+            comp = ComplianceMapper.map_finding(f)
             ws_find.append(
                 [
                     f.finding_code,
@@ -338,6 +345,9 @@ class ReportService:
                     f.severity,
                     f.risk_score,
                     f.evidence_type,
+                    comp.nist_800_153,
+                    comp.cis_v8,
+                    comp.pci_dss_v4,
                     f.explanation,
                     f.recommendation,
                 ]
@@ -428,6 +438,7 @@ class ReportService:
 
         findings_html = []
         for f in payload.findings:
+            comp = ComplianceMapper.map_finding(f)
             sev_cls = {
                 "Critical": "badge-danger",
                 "High": "badge-warn",
@@ -438,6 +449,7 @@ class ReportService:
                 f"<div class='finding-head'><span class='badge {sev_cls}'>{html.escape(f.severity)}</span> "
                 f"<strong>{html.escape(f.title)}</strong> "
                 f"<span class='muted'>({html.escape(f.finding_code)} • Risk {f.risk_score:.1f}/100 • {html.escape(f.evidence_type)})</span></div>"
+                f"<p class='muted'><strong>Compliance:</strong> {html.escape(comp.as_compact_string())}</p>"
                 f"<p><strong>Explanation:</strong> {html.escape(f.explanation)}</p>"
                 f"<p><strong>Recommended Mitigation:</strong> {html.escape(f.recommendation)}</p>"
                 f"</div>"

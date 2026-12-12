@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import threading
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QThread, QTimer, Signal
@@ -193,7 +194,10 @@ class MainWindow(QMainWindow):
         )
         self.spectrum_diff_view = SpectrumAndDiffView(self._container.session_diff_service.compare)
         self.rogue_view = RogueAPView(
-            self._add_approved_ap, self._delete_approved_ap, self._ack_alert
+            self._add_approved_ap,
+            self._delete_approved_ap,
+            self._ack_alert,
+            self._export_siem_alerts,
         )
         self.assessment_view = AssessmentView()
         self.awareness_view = AwarenessLabView(self._container.awareness_lab)
@@ -271,6 +275,17 @@ class MainWindow(QMainWindow):
                 QSystemTrayIcon.Warning,
                 6000,
             )
+
+        # Optional non-blocking outbound SOC webhook delivery
+        webhook_enabled = bool(self._container.settings_repo.get("soc_webhook_enabled", False))
+        webhook_url = str(self._container.settings_repo.get("soc_webhook_url", "") or "").strip()
+        if webhook_enabled and webhook_url:
+            for alert in new_critical:
+                threading.Thread(
+                    target=self._container.soc_alert_service.send_webhook_alert,
+                    args=(webhook_url, alert),
+                    daemon=True,
+                ).start()
 
     def _apply_current_theme(self) -> None:
         theme = str(self._container.settings_repo.get("theme", "dark"))
@@ -451,6 +466,15 @@ class MainWindow(QMainWindow):
     def _ack_alert(self, alert_id: int) -> None:
         self._container.alert_repo.acknowledge(alert_id)
         self._refresh_all_views()
+
+    def _export_siem_alerts(self, fmt: str, path: Path) -> None:
+        if self._active_session_id is None:
+            raise ValueError("Start or select an authorized audit session before exporting SIEM alerts.")
+        if fmt == "CEF":
+            self._container.soc_alert_service.export_alerts_cef(self._active_session_id, path)
+        else:
+            self._container.soc_alert_service.export_alerts_json(self._active_session_id, path)
+        self._push_notification(f"Exported SIEM {fmt} alerts to {path.name}")
 
     def _purge_expired_devices(self) -> int:
         removed = self._container.device_traffic_service.purge_expired_devices()
