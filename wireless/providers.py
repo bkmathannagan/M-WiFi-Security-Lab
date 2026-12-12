@@ -10,6 +10,11 @@ from abc import ABC, abstractmethod
 from typing import List
 
 from utils.logging_config import get_logger
+from wireless.linux_passive import (
+    collect_linux_iw_stations,
+    collect_linux_tshark_passive,
+    read_linux_net_stats,
+)
 from wireless.normalizer import WirelessDataNormalizer
 from wireless.schemas import (
     ObservedAP,
@@ -114,24 +119,29 @@ class NetworkManagerProvider(BaseWirelessProvider):
             return []
 
     def scan_devices(self, interface: str = "") -> List[ObservedDevice]:
-        # Standard nmcli does not expose neighboring STA MACs without monitor mode
-        return []
+        # Combine read-only iw station dump and header-only passive tshark if permitted
+        devices = collect_linux_iw_stations(interface, self._normalizer._oui)
+        if not devices and interface:
+            tshark_devs, _ = collect_linux_tshark_passive(
+                interface, duration_seconds=2, oui_lookup=self._normalizer._oui
+            )
+            devices.extend(tshark_devs)
+        return devices
 
     def collect_traffic_snapshot(self, interface: str = "") -> TrafficSnapshot:
-        """Read passive aggregate RX/TX counters from /sys/class/net if available."""
-        rx_pkts, rx_bytes = 0, 0
+        """Read passive aggregate counters from tshark summary or /sys/class/net."""
         if interface:
-            try:
-                with open(f"/sys/class/net/{interface}/statistics/rx_packets", "r", encoding="utf-8") as f:
-                    rx_pkts = int(f.read().strip())
-                with open(f"/sys/class/net/{interface}/statistics/rx_bytes", "r", encoding="utf-8") as f:
-                    rx_bytes = int(f.read().strip())
-            except OSError:
-                pass
+            _, tshark_snap = collect_linux_tshark_passive(
+                interface, duration_seconds=2, oui_lookup=self._normalizer._oui
+            )
+            if tshark_snap is not None and tshark_snap.total_packets > 0:
+                return tshark_snap
+
+        total_pkts, total_bytes = read_linux_net_stats(interface)
         return TrafficSnapshot(
-            total_packets=rx_pkts,
-            total_bytes=rx_bytes,
-            protocol_distribution={"802.11-Data": rx_pkts},
+            total_packets=total_pkts,
+            total_bytes=total_bytes,
+            protocol_distribution={"802.11-Aggregate": total_pkts} if total_pkts else {},
             active_device_count=0,
             management_frame_ratio=0.0,
             suspicious_indicators=[],
@@ -214,13 +224,26 @@ class LinuxIwProvider(BaseWirelessProvider):
             return []
 
     def scan_devices(self, interface: str = "") -> List[ObservedDevice]:
-        return []
+        devices = collect_linux_iw_stations(interface, self._normalizer._oui)
+        if not devices and interface:
+            tshark_devs, _ = collect_linux_tshark_passive(
+                interface, duration_seconds=2, oui_lookup=self._normalizer._oui
+            )
+            devices.extend(tshark_devs)
+        return devices
 
     def collect_traffic_snapshot(self, interface: str = "") -> TrafficSnapshot:
+        if interface:
+            _, tshark_snap = collect_linux_tshark_passive(
+                interface, duration_seconds=2, oui_lookup=self._normalizer._oui
+            )
+            if tshark_snap is not None and tshark_snap.total_packets > 0:
+                return tshark_snap
+        total_pkts, total_bytes = read_linux_net_stats(interface)
         return TrafficSnapshot(
-            total_packets=0,
-            total_bytes=0,
-            protocol_distribution={},
+            total_packets=total_pkts,
+            total_bytes=total_bytes,
+            protocol_distribution={"802.11-Aggregate": total_pkts} if total_pkts else {},
             active_device_count=0,
         )
 

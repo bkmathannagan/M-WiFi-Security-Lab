@@ -60,7 +60,9 @@ class ServiceContainer:
         self.log_repo = ActivityLogRepository(self.db)
 
         # Wireless layer
-        self.oui_lookup = OUILookup()
+        custom_oui = str(self.settings_repo.get("custom_oui_file_path", "") or "").strip()
+        extra_oui_path = Path(custom_oui) if custom_oui else None
+        self.oui_lookup = OUILookup(extra_oui_file=extra_oui_path)
         self.normalizer = WirelessDataNormalizer(self.oui_lookup)
         effective_mode = provider_mode or str(self.settings_repo.get("scan_provider", "auto"))
         self.provider = create_provider(effective_mode, self.normalizer)
@@ -119,6 +121,23 @@ class ServiceContainer:
         self.scanner_service.set_provider(new_provider)
         self.settings_repo.set("scan_provider", mode, "str", "wireless")
         return new_provider.provider_name
+
+    def import_oui_database(self, file_path: Path) -> int:
+        """Import an official IEEE oui.csv or oui.txt file and persist its path."""
+        loaded = self.oui_lookup.load_oui_file(file_path)
+        self.settings_repo.set(
+            "custom_oui_file_path",
+            str(file_path),
+            "str",
+            "wireless",
+            "Path to user-imported IEEE OUI database file",
+        )
+        self.log_repo.log(
+            action="OUI_DATABASE_IMPORTED",
+            module="settings",
+            message=f"Imported {loaded} IEEE OUI entries from {file_path.name} (total: {self.oui_lookup.entry_count}).",
+        )
+        return loaded
 
     def shutdown(self) -> None:
         """Gracefully stop background services and close database connections."""

@@ -184,7 +184,7 @@ class MainWindow(QMainWindow):
         self.device_view = DeviceMonitorView(self._purge_expired_devices)
         self.traffic_view = TrafficMonitorView(self._export_traffic_csv)
         self.reports_view = ReportsView(self._generate_report)
-        self.settings_view = SettingsView(self._save_settings)
+        self.settings_view = SettingsView(self._save_settings, self._import_oui_file)
         self.about_view = AboutView()
 
         for view in (
@@ -247,6 +247,7 @@ class MainWindow(QMainWindow):
 
     def _load_initial_state(self) -> None:
         self.settings_view.load_settings(self._container.settings_repo.get_all())
+        self.settings_view.set_oui_count(self._container.oui_lookup.entry_count)
         self.rogue_view.update_data([], self._container.approved_ap_repo.list_active())
         self.reports_view.update_reports(self._container.report_repo.list_all())
         self.dashboard_view.update_metrics(
@@ -393,6 +394,12 @@ class MainWindow(QMainWindow):
         active_prov = self._container.switch_provider(str(payload["scan_provider"]))
         self.provider_badge.setText(f"Provider: {active_prov.upper()}")
         self._apply_current_theme()
+
+    def _import_oui_file(self, path: Path) -> int:
+        loaded = self._container.import_oui_database(path)
+        self.settings_view.set_oui_count(self._container.oui_lookup.entry_count)
+        self._push_notification(f"Imported {loaded:,} IEEE OUI vendor prefixes.")
+        return loaded
 
     def closeEvent(self, event) -> None:
         self._auto_timer.stop()

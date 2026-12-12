@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict
+from pathlib import Path
+from typing import Any, Callable, Dict, Optional
 
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QFormLayout,
     QFrame,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -25,9 +28,15 @@ from presentation.widgets import SectionHeader
 class SettingsView(QWidget):
     """Application settings management page."""
 
-    def __init__(self, on_save_settings: Callable[[Dict[str, Any]], None], parent=None) -> None:
+    def __init__(
+        self,
+        on_save_settings: Callable[[Dict[str, Any]], None],
+        on_import_oui: Optional[Callable[[Path], int]] = None,
+        parent=None,
+    ) -> None:
         super().__init__(parent)
         self._on_save = on_save_settings
+        self._on_import_oui = on_import_oui
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 16, 20, 16)
@@ -70,8 +79,18 @@ class SettingsView(QWidget):
         self.auditor_input = QLineEdit()
         self.org_input = QLineEdit()
 
+        oui_row = QHBoxLayout()
+        self.oui_status_lbl = QLabel("Built-in OUI table loaded")
+        self.oui_status_lbl.setObjectName("PageSubtitle")
+        self.import_oui_btn = QPushButton("Import IEEE OUI (.csv / .txt)")
+        self.import_oui_btn.setProperty("secondary", True)
+        self.import_oui_btn.clicked.connect(self._handle_import_oui)
+        oui_row.addWidget(self.oui_status_lbl, 1)
+        oui_row.addWidget(self.import_oui_btn)
+
         form.addRow("UI Theme:", self.theme_combo)
         form.addRow("Wireless Discovery Provider:", self.provider_combo)
+        form.addRow("IEEE OUI Vendor Table:", oui_row)
         form.addRow("Auto-Refresh Interval (sec):", self.interval_spin)
         form.addRow("Device Retention Policy (days):", self.retention_spin)
         form.addRow("Privacy Protection:", self.pseudo_check)
@@ -95,6 +114,30 @@ class SettingsView(QWidget):
         self.rssi_spin.setValue(int(settings.get("rssi_anomaly_threshold_dbm", 25)))
         self.auditor_input.setText(str(settings.get("default_auditor_name", "M Designs Security Auditor")))
         self.org_input.setText(str(settings.get("default_organization", "M Designs")))
+
+    def set_oui_count(self, count: int) -> None:
+        self.oui_status_lbl.setText(f"{count:,} OUI vendor prefixes loaded")
+
+    def _handle_import_oui(self) -> None:
+        if self._on_import_oui is None:
+            return
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Import IEEE OUI Vendor Database",
+            "",
+            "IEEE OUI Files (*.csv *.txt);;All Files (*)",
+        )
+        if not file_path:
+            return
+        try:
+            loaded = self._on_import_oui(Path(file_path))
+            QMessageBox.information(
+                self,
+                "IEEE OUI Database Imported",
+                f"Successfully imported {loaded:,} vendor OUI entries from:\n{file_path}",
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "OUI Import Failed", str(exc))
 
     def _handle_save(self) -> None:
         payload = {

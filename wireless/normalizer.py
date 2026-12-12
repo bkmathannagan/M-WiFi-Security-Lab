@@ -33,7 +33,11 @@ class WirelessDataNormalizer:
 
         if not text or text in ("--", "NONE", "OPEN"):
             return "OPEN", "None", wps
+        if "OWE" in text:
+            return "OWE", "AES-CCMP (Opportunistic)", wps
         if "WPA3" in text or "SAE" in text:
+            if "802.1X" in text or "EAP" in text or "ENTERPRISE" in text:
+                return "WPA3-Enterprise", "AES-GCMP-256", wps
             if "WPA2" in text:
                 return "WPA2/WPA3", "AES-CCMP / GCMP", wps
             return "WPA3", "AES-GCMP / CCMP", wps
