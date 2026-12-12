@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtWidgets import (
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -15,6 +16,8 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QStackedWidget,
+    QStyle,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
@@ -68,6 +71,8 @@ class MainWindow(QMainWindow):
         self._active_interface: str = ""
         self._scan_worker: Optional[PassiveScanWorker] = None
         self._nav_buttons: List[QPushButton] = []
+        self._notified_alert_ids: set[int] = set()
+        self._tray_icon: Optional[QSystemTrayIcon] = None
 
         self.setWindowTitle("M WiFi Security Lab — Powered by M Designs")
         self.resize(1340, 840)
@@ -75,6 +80,7 @@ class MainWindow(QMainWindow):
         self._container.audit_service.seed_sample_approved_aps_if_empty()
 
         self._build_ui()
+        self._init_system_tray()
         self._apply_current_theme()
         self._load_initial_state()
 
@@ -141,10 +147,12 @@ class MainWindow(QMainWindow):
         top_lay = QHBoxLayout(top_bar)
         top_lay.setContentsMargins(20, 8, 20, 8)
 
-        self.session_status_lbl = QLabel("No Active Audit Session — Authorization Required")
-        self.session_status_lbl.setStyleSheet("font-weight: 600;")
+        self.session_combo = QComboBox()
+        self.session_combo.setMinimumWidth(290)
+        self.session_combo.setToolTip("Switch between persisted authorized audit sessions")
+        self.session_combo.currentIndexChanged.connect(self._on_session_selected)
 
-        self.auth_btn = QPushButton("Start Authorized Audit")
+        self.auth_btn = QPushButton("New Authorized Audit")
         self.auth_btn.clicked.connect(self._prompt_authorization)
 
         self.auto_scan_btn = QPushButton("Auto-Monitor: OFF")
@@ -160,7 +168,8 @@ class MainWindow(QMainWindow):
         self.notif_btn.setProperty("secondary", True)
         self.notif_btn.clicked.connect(self._toggle_notifications)
 
-        top_lay.addWidget(self.session_status_lbl)
+        top_lay.addWidget(QLabel("Session:"))
+        top_lay.addWidget(self.session_combo)
         top_lay.addStretch()
         top_lay.addWidget(self.auth_btn)
         top_lay.addWidget(self.auto_scan_btn)
@@ -175,7 +184,11 @@ class MainWindow(QMainWindow):
 
         self.stack = QStackedWidget()
         self.dashboard_view = DashboardView()
-        self.scanner_view = ScannerView(self._run_scan_if_authorized, self._export_scanner_csv)
+        self.scanner_view = ScannerView(
+            self._run_scan_if_authorized,
+            self._export_scanner_csv,
+            self._fetch_ap_history,
+        )
         self.rogue_view = RogueAPView(
             self._add_approved_ap, self._delete_approved_ap, self._ack_alert
         )
@@ -225,10 +238,41 @@ class MainWindow(QMainWindow):
             btn.style().unpolish(btn)
             btn.style().polish(btn)
 
+    def _init_system_tray(self) -> None:
+        """Initialize optional OS system tray icon for Critical Rogue AP desktop notifications."""
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            icon = self.style().standardIcon(QStyle.SP_MessageBoxInformation)
+            self._tray_icon = QSystemTrayIcon(icon, self)
+            self._tray_icon.setToolTip("M WiFi Security Lab — Passive Monitor")
+            self._tray_icon.show()
+
+    def _notify_critical_alerts(self, alerts) -> None:
+        """Send native desktop toast notifications for newly detected Critical Rogue AP alerts."""
+        new_critical = [
+            a
+            for a in alerts
+            if a.status == "open" and a.severity == "Critical" and a.id not in self._notified_alert_ids
+        ]
+        if not new_critical:
+            return
+        for alert in new_critical:
+            self._notified_alert_ids.add(alert.id)
+            self._push_notification(f"[CRITICAL] {alert.title}")
+        if self._tray_icon is not None and self._tray_icon.supportsMessages():
+            lead = new_critical[0]
+            extra = f" (+{len(new_critical) - 1} more)" if len(new_critical) > 1 else ""
+            self._tray_icon.showMessage(
+                "M WiFi Security Lab — Critical Rogue AP Alert",
+                f"{lead.title}{extra}",
+                QSystemTrayIcon.Warning,
+                6000,
+            )
+
     def _apply_current_theme(self) -> None:
         theme = str(self._container.settings_repo.get("theme", "dark"))
         self.setStyleSheet(get_stylesheet(theme))
         self.dashboard_view.apply_theme(theme)
+        self.scanner_view.apply_theme(theme)
         self.traffic_view.apply_theme(theme)
 
     def _toggle_theme(self) -> None:
@@ -248,11 +292,53 @@ class MainWindow(QMainWindow):
     def _load_initial_state(self) -> None:
         self.settings_view.load_settings(self._container.settings_repo.get_all())
         self.settings_view.set_oui_count(self._container.oui_lookup.entry_count)
+        self._reload_session_selector()
         self.rogue_view.update_data([], self._container.approved_ap_repo.list_active())
         self.reports_view.update_reports(self._container.report_repo.list_all())
-        self.dashboard_view.update_metrics(
-            self._container.audit_service.get_dashboard_metrics(None)
-        )
+        self._refresh_all_views()
+
+    def _reload_session_selector(self, select_session_id: Optional[int] = None) -> None:
+        """Populate top-bar session switcher with persisted SQLite audit sessions."""
+        sessions = self._container.session_repo.list_recent(limit=30)
+        self.session_combo.blockSignals(True)
+        self.session_combo.clear()
+        if not sessions:
+            self.session_combo.addItem("No Audit Sessions — Click 'New Authorized Audit'", None)
+            self._active_session_id = None
+            self.auto_scan_btn.setEnabled(False)
+        else:
+            target_idx = 0
+            for idx, s in enumerate(sessions):
+                label = f"#{s.id} — {s.title} (Ref: {s.authorization_reference})"
+                self.session_combo.addItem(label, s.id)
+                if select_session_id is not None and s.id == select_session_id:
+                    target_idx = idx
+            self.session_combo.setCurrentIndex(target_idx)
+            chosen = sessions[target_idx]
+            self._active_session_id = chosen.id
+            self._active_interface = chosen.interface_name
+            self.auto_scan_btn.setEnabled(True)
+        self.session_combo.blockSignals(False)
+
+    def _on_session_selected(self, index: int) -> None:
+        if index < 0:
+            return
+        sid = self.session_combo.itemData(index)
+        if sid is None:
+            return
+        session_obj = self._container.session_repo.get_by_id(int(sid))
+        if session_obj is None:
+            return
+        self._active_session_id = session_obj.id
+        self._active_interface = session_obj.interface_name
+        self.auto_scan_btn.setEnabled(True)
+        self._refresh_all_views()
+        self._push_notification(f"Switched view to Audit Session #{session_obj.id}: {session_obj.title}")
+
+    def _fetch_ap_history(self, access_point_id: int):
+        if self._active_session_id is None:
+            return []
+        return self._container.obs_repo.list_for_ap(self._active_session_id, access_point_id)
 
     def _prompt_authorization(self) -> None:
         ifaces = [i.name for i in self._container.provider.list_interfaces()] or ["mock-wlan0"]
@@ -279,10 +365,7 @@ class MainWindow(QMainWindow):
             )
             self._active_session_id = session.id
             self._active_interface = vals["interface_name"]
-            self.session_status_lbl.setText(
-                f"Active Session #{session.id}: {session.title} (Ref: {session.authorization_reference})"
-            )
-            self.auto_scan_btn.setEnabled(True)
+            self._reload_session_selector(select_session_id=session.id)
             self._push_notification(f"Authorized audit #{session.id} started on {self._active_interface}.")
             self._run_scan_if_authorized()
         except Exception as exc:
@@ -308,6 +391,7 @@ class MainWindow(QMainWindow):
         self.scanner_view.scan_btn.setEnabled(True)
         self.scanner_view.scan_btn.setText("Run Passive Scan")
         self._refresh_all_views()
+        self._notify_critical_alerts(result.alerts)
         open_alerts = sum(1 for a in result.alerts if a.status == "open")
         self._push_notification(
             f"Passive scan: {len(result.access_points)} APs, {open_alerts} open alerts, "
@@ -403,6 +487,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self._auto_timer.stop()
+        if self._tray_icon is not None:
+            self._tray_icon.hide()
         if self._scan_worker and self._scan_worker.isRunning():
             self._scan_worker.wait(2000)
         self._container.shutdown()

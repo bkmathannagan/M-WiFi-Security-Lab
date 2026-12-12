@@ -362,3 +362,19 @@ class NetworkObservationRepository:
             if len(rows) >= 2:
                 return rows[1].signal_dbm
             return None
+
+    def list_for_ap(
+        self, audit_session_id: int, access_point_id: int, limit: int = 50
+    ) -> List[NetworkObservation]:
+        """Return chronological passive RF observations for a specific access point."""
+        with self._db.session_scope() as session:
+            rows = (
+                session.query(NetworkObservation)
+                .filter_by(audit_session_id=audit_session_id, access_point_id=access_point_id)
+                .order_by(desc(NetworkObservation.observed_at))
+                .limit(limit)
+                .all()
+            )
+            for r in rows:
+                session.expunge(r)
+            return list(reversed(rows))
