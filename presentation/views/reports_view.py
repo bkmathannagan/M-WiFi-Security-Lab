@@ -61,11 +61,16 @@ class ReportsView(QWidget):
         csv_btn.setProperty("secondary", True)
         csv_btn.clicked.connect(lambda: self._export("CSV", "CSV Files (*.csv)", "audit_report.csv"))
 
+        html_btn = QPushButton("Generate HTML")
+        html_btn.setProperty("secondary", True)
+        html_btn.clicked.connect(lambda: self._export("HTML", "HTML Files (*.html)", "audit_report.html"))
+
         gen_lay.addWidget(QLabel("Report Title:"))
         gen_lay.addWidget(self.title_input, 2)
         gen_lay.addWidget(pdf_btn)
         gen_lay.addWidget(xls_btn)
         gen_lay.addWidget(csv_btn)
+        gen_lay.addWidget(html_btn)
         root.addWidget(gen_card)
 
         self.table = QTableWidget()

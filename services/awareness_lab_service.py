@@ -9,11 +9,13 @@ STRICT SAFETY GUARANTEE:
 
 from __future__ import annotations
 
+import csv
 import html
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Dict, List, Optional
 from urllib.parse import parse_qs
 
@@ -265,6 +267,28 @@ class AwarenessPortalLabService:
 
     def list_training_sessions(self) -> List[TrainingSessionRecord]:
         return list(self._sessions)
+
+    def export_training_report_csv(self, output_path: Path) -> Path:
+        """Export recorded awareness training sessions to CSV (contains zero credentials)."""
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        with output_path.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["M WiFi Security Lab — Captive Portal Awareness Training Report"])
+            writer.writerow(
+                ["Participant Label", "Scenario", "URL Quiz Score", "URL Quiz Total", "Synthetic Demo Completed", "Completed At (UTC)"]
+            )
+            for rec in self._sessions:
+                writer.writerow(
+                    [
+                        rec.participant_label,
+                        rec.scenario_title,
+                        rec.url_quiz_score,
+                        rec.url_quiz_total,
+                        "Yes" if rec.synthetic_demo_completed else "No",
+                        rec.completed_at.isoformat(),
+                    ]
+                )
+        return output_path
 
     def render_portal_html(self) -> str:
         """Render the safe, watermarked educational demonstration portal HTML."""

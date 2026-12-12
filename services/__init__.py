@@ -4,6 +4,12 @@ from services.audit_service import AuditService, DashboardMetrics
 from services.awareness_lab_service import AwarenessPortalLabService, TrainingScenario, TrainingSessionRecord
 from services.device_traffic_service import DeviceTrafficService
 from services.scanner_service import ScanCycleResult, ScannerService
+from services.session_diff_service import SecurityDriftItem, SessionDiffResult, SessionDiffService
+from services.spectrum_service import (
+    ChannelOverlapCurve,
+    SpectrumAnalysisService,
+    SpectrumRecommendation,
+)
 
 __all__ = [
     "AuditService",
@@ -14,4 +20,10 @@ __all__ = [
     "TrainingScenario",
     "TrainingSessionRecord",
     "DeviceTrafficService",
+    "SessionDiffService",
+    "SessionDiffResult",
+    "SecurityDriftItem",
+    "SpectrumAnalysisService",
+    "SpectrumRecommendation",
+    "ChannelOverlapCurve",
 ]

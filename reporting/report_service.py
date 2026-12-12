@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import html
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
@@ -181,9 +182,13 @@ class ReportService:
         story.append(meta_table)
         story.append(Spacer(1, 10))
 
-        # Summary Bar Chart (Findings by Severity)
-        story.append(Paragraph("Security Findings Severity Summary", h2_style))
+        # Summary Charts (Severity + Protocol + Channel Congestion)
+        story.append(Paragraph("Security & RF Posture Charts", h2_style))
         story.append(self._build_severity_chart(payload.findings))
+        story.append(Spacer(1, 6))
+        story.append(self._build_protocol_chart(payload.access_points))
+        story.append(Spacer(1, 6))
+        story.append(self._build_channel_chart(payload.access_points))
         story.append(Spacer(1, 10))
 
         # Wireless Network Inventory Table
@@ -401,6 +406,120 @@ class ReportService:
 
         return self._record_report(payload, "CSV", output_path)
 
+    def generate_html(
+        self, audit_session_id: int, output_path: Path, title: Optional[str] = None
+    ) -> Report:
+        """Generate a self-contained interactive HTML audit report with live filtering."""
+        payload = self.build_payload(audit_session_id, title)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        ap_rows_html = []
+        for ap in payload.access_points:
+            badge_cls = "badge-warn" if ap.is_rogue_flagged else (
+                "badge-danger" if ap.security_protocol.upper() in ("OPEN", "WEP") else "badge-ok"
+            )
+            flag_text = "Rogue Flagged" if ap.is_rogue_flagged else "Normal"
+            ap_rows_html.append(
+                f"<tr><td>{html.escape(ap.ssid)}</td><td><code>{html.escape(ap.bssid)}</code></td>"
+                f"<td>{ap.channel}</td><td>{ap.frequency_mhz} MHz</td><td>{ap.signal_dbm} dBm</td>"
+                f"<td>{html.escape(ap.security_protocol)}</td><td>{html.escape(ap.vendor)}</td>"
+                f"<td><span class='badge {badge_cls}'>{flag_text}</span></td></tr>"
+            )
+
+        findings_html = []
+        for f in payload.findings:
+            sev_cls = {
+                "Critical": "badge-danger",
+                "High": "badge-warn",
+                "Medium": "badge-warn",
+            }.get(f.severity, "badge-ok")
+            findings_html.append(
+                f"<div class='finding-card'>"
+                f"<div class='finding-head'><span class='badge {sev_cls}'>{html.escape(f.severity)}</span> "
+                f"<strong>{html.escape(f.title)}</strong> "
+                f"<span class='muted'>({html.escape(f.finding_code)} • Risk {f.risk_score:.1f}/100 • {html.escape(f.evidence_type)})</span></div>"
+                f"<p><strong>Explanation:</strong> {html.escape(f.explanation)}</p>"
+                f"<p><strong>Recommended Mitigation:</strong> {html.escape(f.recommendation)}</p>"
+                f"</div>"
+            )
+
+        doc_html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>{html.escape(payload.title)} — M WiFi Security Lab</title>
+<style>
+  :root {{ --bg:#0F172A; --surface:#1E293B; --border:#334155; --text:#F8FAFC; --muted:#94A3B8; --primary:#059669; --accent:#FBBF24; --danger:#EF4444; }}
+  body.light {{ --bg:#ECFDF5; --surface:#FFFFFF; --border:#CBD5E1; --text:#0F172A; --muted:#475569; }}
+  body {{ font-family: Segoe UI, Inter, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 28px; }}
+  .container {{ max-width: 1120px; margin: auto; }}
+  .header {{ display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--primary); padding-bottom:14px; margin-bottom:20px; }}
+  .brand {{ color: var(--primary); font-weight:800; font-size:22px; }}
+  .muted {{ color: var(--muted); font-size:13px; }}
+  .btn {{ background: var(--primary); color:#fff; border:none; border-radius:6px; padding:8px 14px; cursor:pointer; font-weight:600; }}
+  .kpis {{ display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:20px; }}
+  .card {{ background: var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }}
+  .kpi-val {{ font-size:26px; font-weight:800; margin-top:4px; }}
+  input.search {{ width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background: var(--bg); color: var(--text); margin-bottom:12px; box-sizing:border-box; }}
+  table {{ width:100%; border-collapse:collapse; background: var(--surface); border-radius:8px; overflow:hidden; }}
+  th, td {{ padding:9px 10px; border-bottom:1px solid var(--border); text-align:left; font-size:13px; }}
+  th {{ background: rgba(5,150,105,0.16); font-size:12px; text-transform:uppercase; }}
+  .badge {{ padding:3px 8px; border-radius:999px; font-size:11px; font-weight:700; display:inline-block; }}
+  .badge-ok {{ background:#059669; color:#fff; }}
+  .badge-warn {{ background:#FBBF24; color:#0F172A; }}
+  .badge-danger {{ background:#EF4444; color:#fff; }}
+  .finding-card {{ background: var(--surface); border:1px solid var(--border); border-left:4px solid var(--primary); border-radius:8px; padding:14px; margin-bottom:12px; }}
+  .finding-head {{ margin-bottom:8px; }}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <div>
+      <div class="brand">M WiFi Security Lab — Interactive Audit Report</div>
+      <div class="muted">{html.escape(payload.title)} • Powered by M Designs</div>
+    </div>
+    <button class="btn" onclick="document.body.classList.toggle('light')">Toggle Light / Dark</button>
+  </div>
+
+  <div class="kpis">
+    <div class="card"><div class="muted">OVERALL RISK SCORE</div><div class="kpi-val">{payload.overall_risk_score:.1f} / 100</div></div>
+    <div class="card"><div class="muted">OBSERVED ACCESS POINTS</div><div class="kpi-val">{len(payload.access_points)}</div></div>
+    <div class="card"><div class="muted">SECURITY FINDINGS</div><div class="kpi-val">{len(payload.findings)}</div></div>
+    <div class="card"><div class="muted">SECURITY ALERTS</div><div class="kpi-val">{len(payload.alerts)}</div></div>
+  </div>
+
+  <div class="card" style="margin-bottom:20px;">
+    <strong>Auditor:</strong> {html.escape(payload.auditor_name)} ({html.escape(payload.organization)}) &nbsp;|&nbsp;
+    <strong>Authorization Ref:</strong> {html.escape(payload.audit_session.authorization_reference)} &nbsp;|&nbsp;
+    <strong>Generated:</strong> {payload.generated_at.strftime("%Y-%m-%d %H:%M:%S UTC")}
+    <div class="muted" style="margin-top:6px;"><strong>Scope:</strong> {html.escape(payload.audit_session.scope_description)}</div>
+  </div>
+
+  <h2>Wireless Access Point Inventory</h2>
+  <input class="search" id="apSearch" placeholder="Filter APs by SSID, BSSID, protocol, or vendor..." onkeyup="filterAPs()" />
+  <table id="apTable">
+    <thead><tr><th>SSID</th><th>BSSID</th><th>Ch</th><th>Freq</th><th>Signal</th><th>Protocol</th><th>Vendor</th><th>Status</th></tr></thead>
+    <tbody>{''.join(ap_rows_html)}</tbody>
+  </table>
+
+  <h2 style="margin-top:26px;">Passive Security Findings &amp; Mitigations</h2>
+  {''.join(findings_html) or '<p class="muted">No security findings recorded.</p>'}
+</div>
+<script>
+function filterAPs() {{
+  const q = document.getElementById('apSearch').value.toLowerCase();
+  const rows = document.querySelectorAll('#apTable tbody tr');
+  rows.forEach(r => {{ r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none'; }});
+}}
+</script>
+</body>
+</html>"""
+
+        output_path.write_text(doc_html, encoding="utf-8")
+        return self._record_report(payload, "HTML", output_path)
+
     def _record_report(
         self, payload: AuditReportPayload, fmt: str, output_path: Path
     ) -> Report:
@@ -452,5 +571,54 @@ class ReportService:
         drawing.add(chart)
         drawing.add(
             String(130, 126, "Passive Findings Distribution by Severity", fontSize=9, fillColor=colors.HexColor("#0F172A"))
+        )
+        return drawing
+
+    @staticmethod
+    def _build_protocol_chart(access_points: List[AccessPoint]) -> Drawing:
+        counts = Counter(ap.security_protocol for ap in access_points)
+        labels = list(counts.keys())[:7] or ["None"]
+        values = [counts.get(lbl, 0) for lbl in labels]
+
+        drawing = Drawing(420, 130)
+        chart = VerticalBarChart()
+        chart.x = 35
+        chart.y = 22
+        chart.height = 88
+        chart.width = 360
+        chart.data = [values]
+        chart.categoryAxis.categoryNames = [lbl[:12] for lbl in labels]
+        chart.valueAxis.valueMin = 0
+        chart.valueAxis.valueMax = max(5, max(values) + 1)
+        chart.valueAxis.valueStep = max(1, (max(values) + 1) // 5 or 1)
+        chart.bars[0].fillColor = colors.HexColor("#3B82F6")
+        drawing.add(chart)
+        drawing.add(
+            String(135, 116, "Security Protocol Distribution (Observed APs)", fontSize=9, fillColor=colors.HexColor("#0F172A"))
+        )
+        return drawing
+
+    @staticmethod
+    def _build_channel_chart(access_points: List[AccessPoint]) -> Drawing:
+        counts = Counter(ap.channel for ap in access_points if ap.channel > 0)
+        sorted_ch = sorted(counts.keys())[:10]
+        labels = [f"Ch {c}" for c in sorted_ch] or ["None"]
+        values = [counts[c] for c in sorted_ch] or [0]
+
+        drawing = Drawing(420, 130)
+        chart = VerticalBarChart()
+        chart.x = 35
+        chart.y = 22
+        chart.height = 88
+        chart.width = 360
+        chart.data = [values]
+        chart.categoryAxis.categoryNames = labels
+        chart.valueAxis.valueMin = 0
+        chart.valueAxis.valueMax = max(5, max(values) + 1)
+        chart.valueAxis.valueStep = max(1, (max(values) + 1) // 5 or 1)
+        chart.bars[0].fillColor = colors.HexColor("#FBBF24")
+        drawing.add(chart)
+        drawing.add(
+            String(135, 116, "Wireless Channel Congestion (APs per Channel)", fontSize=9, fillColor=colors.HexColor("#0F172A"))
         )
         return drawing

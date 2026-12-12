@@ -18,7 +18,7 @@ def test_main_window_launches_and_switches_all_views():
     win = MainWindow(container)
     try:
         assert win.windowTitle().startswith("M WiFi Security Lab")
-        assert win.stack.count() == 10
+        assert win.stack.count() == 11
 
         # Navigate across every sidebar module
         for idx in range(win.stack.count()):

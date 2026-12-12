@@ -33,6 +33,7 @@ from presentation.views.reports_view import ReportsView
 from presentation.views.rogue_ap_view import RogueAPView
 from presentation.views.scanner_view import ScannerView
 from presentation.views.settings_about_view import AboutView, SettingsView
+from presentation.views.spectrum_diff_view import SpectrumAndDiffView
 from utils.logging_config import get_logger
 
 logger = get_logger("presentation.main_window")
@@ -113,6 +114,7 @@ class MainWindow(QMainWindow):
         nav_items = [
             "Dashboard",
             "Wi-Fi Scanner",
+            "Spectrum & Diff",
             "Rogue AP Detection",
             "Security Assessment",
             "Awareness Portal Lab",
@@ -189,6 +191,7 @@ class MainWindow(QMainWindow):
             self._export_scanner_csv,
             self._fetch_ap_history,
         )
+        self.spectrum_diff_view = SpectrumAndDiffView(self._container.session_diff_service.compare)
         self.rogue_view = RogueAPView(
             self._add_approved_ap, self._delete_approved_ap, self._ack_alert
         )
@@ -203,6 +206,7 @@ class MainWindow(QMainWindow):
         for view in (
             self.dashboard_view,
             self.scanner_view,
+            self.spectrum_diff_view,
             self.rogue_view,
             self.assessment_view,
             self.awareness_view,
@@ -273,6 +277,7 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(get_stylesheet(theme))
         self.dashboard_view.apply_theme(theme)
         self.scanner_view.apply_theme(theme)
+        self.spectrum_diff_view.apply_theme(theme)
         self.traffic_view.apply_theme(theme)
 
     def _toggle_theme(self) -> None:
@@ -319,6 +324,7 @@ class MainWindow(QMainWindow):
             self._active_interface = chosen.interface_name
             self.auto_scan_btn.setEnabled(True)
         self.session_combo.blockSignals(False)
+        self.spectrum_diff_view.update_sessions(sessions)
 
     def _on_session_selected(self, index: int) -> None:
         if index < 0:
@@ -422,6 +428,7 @@ class MainWindow(QMainWindow):
             alerts = self._container.alert_repo.list_by_session(sid)
             findings = self._container.finding_repo.list_by_session(sid)
             self.scanner_view.set_access_points(aps)
+            self.spectrum_diff_view.update_spectrum(self._container.spectrum_service.analyze(aps))
             self.rogue_view.update_data(alerts, self._container.approved_ap_repo.list_active())
             self.assessment_view.update_findings(findings, metrics.overall_risk_score)
             self.device_view.update_devices(
@@ -467,6 +474,8 @@ class MainWindow(QMainWindow):
             self._container.report_service.generate_pdf(self._active_session_id, path, title)
         elif fmt == "EXCEL":
             self._container.report_service.generate_excel(self._active_session_id, path, title)
+        elif fmt == "HTML":
+            self._container.report_service.generate_html(self._active_session_id, path, title)
         else:
             self._container.report_service.generate_csv(self._active_session_id, path, title)
         self._push_notification(f"Generated {fmt} audit report: {path.name}")

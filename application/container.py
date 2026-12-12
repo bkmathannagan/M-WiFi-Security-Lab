@@ -28,6 +28,8 @@ from services import (
     AwarenessPortalLabService,
     DeviceTrafficService,
     ScannerService,
+    SessionDiffService,
+    SpectrumAnalysisService,
 )
 from utils.oui_lookup import OUILookup
 from wireless.normalizer import WirelessDataNormalizer
@@ -113,6 +115,12 @@ class ServiceContainer:
             settings_repo=self.settings_repo,
             log_repo=self.log_repo,
         )
+        self.session_diff_service = SessionDiffService(
+            ap_repo=self.ap_repo,
+            finding_repo=self.finding_repo,
+            alert_repo=self.alert_repo,
+        )
+        self.spectrum_service = SpectrumAnalysisService()
 
     def switch_provider(self, mode: str) -> str:
         """Switch the active wireless provider mode and persist setting."""

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -40,6 +43,10 @@ class AwarenessLabView(QWidget):
             "Captive Portal Awareness Lab",
             "Isolated 127.0.0.1 educational sandbox — synthetic tokens only, zero credential collection",
         )
+        export_train_btn = QPushButton("Export Training CSV")
+        export_train_btn.setProperty("secondary", True)
+        export_train_btn.clicked.connect(self._export_training_csv)
+        header.action_layout.addWidget(export_train_btn)
         root.addWidget(header)
 
         warning_banner = QLabel(
@@ -195,3 +202,15 @@ class AwarenessLabView(QWidget):
             for c, v in enumerate(vals):
                 self.sessions_table.setItem(idx, c, QTableWidgetItem(v))
         self.sessions_table.resizeColumnsToContents()
+
+    def _export_training_csv(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export Awareness Training Report", "awareness_training_report.csv", "CSV Files (*.csv)"
+        )
+        if not path:
+            return
+        try:
+            self._lab.export_training_report_csv(Path(path))
+            QMessageBox.information(self, "Export Complete", f"Training report saved to:\n{path}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Export Error", str(exc))
